@@ -126,7 +126,7 @@ export function importeLinea(l) {
 export function totales(lineas, iva) {
   const out = {};
   ['Zehnder', 'Norte'].forEach(em => {
-    const ls = (lineas || []).filter(l => l.emisor === em);
+    const ls = (lineas || []).filter(l => l.emisor === em && !l.quitada);
     const base = red2(ls.reduce((a, l) => a + importeLinea(l), 0));
     const i = red2(base * (n0(iva) || 21) / 100);
     out[em] = { base: base, iva: i, total: red2(base + i), n: ls.length };

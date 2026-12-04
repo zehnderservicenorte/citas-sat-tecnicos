@@ -75,8 +75,39 @@ export function payloadDe(b, mapa) {
   } else {
     p.fotos = (b.fotos || []).map(ref).filter(Boolean);
   }
+  if (b.tipo === 'Reparación' || b.tipo === 'Diagnóstico') {
+    p.averia = b.averia || '';
+    p.trabajo = { texto: (b.trabajo || {}).texto || '', prueba: (b.trabajo || {}).prueba || {}, fotos: ((b.trabajo || {}).fotos || []).map(f => Object.assign({ etq: f.etq }, ref(f.id) || {})) };
+    if (b.tipo === 'Diagnóstico') {
+      const d = b.diag || {};
+      p.diag = { sintomas: d.sintomas || [], checks: d.checks || {}, texto: d.texto || '', resultado: d.resultado || '',
+        fotos: (d.fotos || []).map(ref).filter(Boolean), videos: (d.videos || []).map(ref).filter(Boolean) };
+      p.subtipo = { solo: 'Solo diagnóstico', pendiente: 'Pendiente de piezas', reparar: 'Reparado en la visita' }[d.resultado] || '';
+      p.resultado = p.subtipo;
+      p.pendiente = d.resultado === 'pendiente';
+      if (p.pendiente && b.presNumero) {
+        p.presupuesto = { numero: b.presNumero, acepta: b.presAcepta || '', totales: b.presTotales || null, pdf: ref(b.presPdf), firma: ref((b.pres || {}).firma),
+          lineas: (b.pres.lineas || []).filter(l => !l.quitada).map(l => ({ ref: l.ref, desc: l.desc, cant: n0(l.cant), pvp: n0(l.pvp), dto: n0(l.dto), emisor: l.emisor, importe: importeLinea(l) })) };
+        p.pdfsExtra = [ref(b.presPdf)].filter(Boolean);
+      }
+    } else {
+      p.resultado = Object.values((b.trabajo || {}).prueba || {}).some(x => x === 'KO') ? 'Con incidencias' : 'Reparado';
+      p.presupuestoOrigen = b.presOrigen || null;
+    }
+    p.fotos = [];
+  }
+  if (b.diagPrevio) p.diagPrevio = { texto: b.diagPrevio.texto || '', sintomas: b.diagPrevio.sintomas || [] };
+  p.garantia = !!b.garantia;
+  if (b.garantia && b.garantiaDatos) {
+    const g = b.garantiaDatos;
+    p.garantiaDatos = { ots: g.ots || '', piezas: g.piezas || [], devolucion: g.devolucion || '', fotos: Object.keys(g.fotos || {}).map(k => Object.assign({ tipo: k }, ref(g.fotos[k]) || {})) };
+  }
+  if (b.val && (b.val.lineas || []).some(l => !l.quitada) && b.tipo !== 'Puesta en marcha') {
+    p.albaran = { lineas: b.val.lineas.filter(l => !l.quitada).map(l => ({ ref: l.ref || '', desc: l.desc || '', cant: n0(l.cant), pvp: n0(l.pvp), dto: n0(l.dto), emisor: l.emisor, precioMovil: true })),
+      garantia: !!b.garantia, albaranCliente: !!(b.envio || {}).albaranCliente };
+  }
   if (b.val && (b.val.lineas || []).length) {
-    const ls = b.val.lineas.map(l => Object.assign({}, l, { importe: importeLinea(l) }));
+    const ls = b.val.lineas.filter(l => !l.quitada).map(l => Object.assign({}, l, { importe: importeLinea(l) }));
     p.valoracion = { lineas: ls, totales: totales(ls, b.val.iva), dtoTexto: b.val.dtoTexto || '', aceptada: !!b.val.firma,
       firma: ref(b.val.firma) };
   }

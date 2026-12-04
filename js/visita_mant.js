@@ -7,7 +7,9 @@ import { pedirFirma } from './firma.js';
 import { CAMPOS } from './payload.js';
 import { modeloInfo, infoDaTemps, infoDaHum, rendimiento, caudales, categoria, descuentoPara, importeLinea, totales,
   textoObservaciones, resultadoPropuesto, incidencias } from './calc.js';
+import { faltaGarantia } from './garantia.js';
 import { maestros, campoHtml, refrescarCampo, htmlEnvio, cerrarYEnviar } from './visita.js';
+import { asegurarVal, htmlValoracion, htmlAceptacion, htmlCobros, faltaCobro, accionesValoracion, alCambiarValoracion } from './valoracion.js';
 
 const SUBTIPOS = ['Puntual', 'Periódico', 'Limpieza de conductos'];
 const BLOQUE_LIMPIEZA = 'Limpieza exhaustiva';
@@ -412,11 +414,9 @@ function acciones(b, m, pasos) {
       if (!(await kv.get('firmaTecnico'))) { toast('Dibuja tu firma antes de finalizar (toca «Dibujar mi firma»).', 'error'); return; }
       actualizarRend(b, m);
       cerrarYEnviar(b, x => {
-        if (x.val && (x.val.lineas || []).length) {
-          const t = totales(x.val.lineas, x.val.iva);
-          const falta = ['Zehnder', 'Norte'].filter(em => t[em].total > 0 && !((x.cobros || {})[em] || {}).forma);
-          if (falta.length) return 'Falta indicar el cobro de ' + falta.join(' y ') + ' en «Reparar ahora».';
-        }
+        const f = faltaCobro(x, x.garantia);
+        if (f) return f + ' (en «Reparar ahora»)';
+        if (x.garantia && (x.val && x.val.lineas.length)) { const g = faltaGarantia(x); if (g) return g; }
         return '';
       });
     }
@@ -493,108 +493,24 @@ export function buscarTarifa(m, palabras) {
 registrar('reparar', async (app) => {
   const b = visitaAbierta();
   const m = await maestros();
-  b.val = b.val || { lineas: [], iva: (m.ajustes || {}).iva || 21 };
+  const V = asegurarVal(b, m, 'val');
   b.cobros = b.cobros || {};
-  const dto = descuentoPara(b, m);
-  b.val.dtoTexto = dto.texto;
-  const t = totales(b.val.lineas, b.val.iva);
   const inc = incidencias(b, m);
-  const lineaHtml = (l, i) => '<div class="linea-v"><div class="a"><span class="d">' + esc(l.desc) + '</span>' +
-    '<input inputmode="decimal" data-b="val.lineas.' + i + '.cant" value="' + esc(l.cant) + '"><span class="p" id="imp' + i + '">' + eur(importeLinea(l)) + '</span>' +
-    '<button class="btn-txt" data-acc="quitarL" data-i="' + i + '" style="color:#c5221f">✕</button></div>' +
-    '<div class="b"><span>' + esc(l.ref || '') + ' · PVP ' + (l.manual ? '<input inputmode="decimal" data-b="val.lineas.' + i + '.pvp" value="' + esc(l.pvp) + '" style="width:70px">' : eur(l.pvp)) +
-    ' · Dto <input inputmode="decimal" data-b="val.lineas.' + i + '.dto" value="' + esc(l.dto) + '" style="width:44px;text-align:center"> %</span>' +
-    (l.cat === 'servicio' ? '<span>Factura: <button class="btn-txt" data-acc="emisor" data-i="' + i + '">' + esc(l.emisor) + ' ▾</button></span>' : '<span>' + esc(l.emisor) + '</span>') + '</div></div>';
-  const bloque = em => {
-    const ls = b.val.lineas.map((l, i) => [l, i]).filter(x => x[0].emisor === em);
-    return '<div class="card' + (em === 'Norte' ? ' borde-teal' : '') + '"><h3 style="color:' + (em === 'Norte' ? '#00474f' : '#0b5394') + '">Factura ' +
-      (em === 'Norte' ? 'Zehnder Service Norte · filtros' : 'Zehnder') + '</h3>' +
-      (ls.length ? ls.map(x => lineaHtml(x[0], x[1])).join('') : '<div class="nota">' + (em === 'Norte' ? 'Sin filtros vendidos.' : 'Sin líneas.') + '</div>') +
-      '<div class="tot"><span>Base · IVA ' + b.val.iva + '%</span><span id="bi' + em + '">' + eur(t[em].base) + ' · ' + eur(t[em].iva) + '</span></div>' +
-      '<div class="tot g"><span>Subtotal</span><span id="st' + em + '">' + eur(t[em].total) + '</span></div></div>';
-  };
-  const firmaA = b.val.firma ? await urlArchivo(b.val.firma) : '';
-  const cobro = em => {
-    if (!t[em].total) return '';
-    const c = b.cobros[em] = b.cobros[em] || {};
-    if (!c.importeEditado) c.importe = fmtNum(t[em].total, 2);
-    const formas = em === 'Zehnder' ? ['Datáfono Zehnder', 'Ya pagado', 'Transferencia'] : ['TPV La Caixa', 'Ya pagado'];
-    return '<div class="card' + (em === 'Norte' ? ' borde-teal' : '') + '"><div style="display:flex;justify-content:space-between"><h3 style="color:' + (em === 'Norte' ? '#00474f' : '#0b5394') + '">Cobro ' + em +
-      ' · <span id="cob' + em + '">' + eur(t[em].total) + '</span></h3></div><div class="pills">' +
-      formas.map(f => '<button class="pill' + (c.forma === f ? ' act' + (em === 'Norte' ? ' teal' : '') : '') + '" data-acc="forma" data-em="' + em + '" data-v="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>' +
-      '<div class="fila"><label class="campo">Importe cobrado<input inputmode="decimal" data-b="cobros.' + em + '.importe" value="' + esc(c.importe) + '"></label>' +
-      '<label class="campo">Nº operación<input inputmode="numeric" data-b="cobros.' + em + '.operacion" value="' + esc(c.operacion || '') + '"></label></div>' +
-      '<div class="fotos">' + (c.ticket ? '<span class="foto-caja"><img class="foto" data-arch="' + esc(c.ticket) + '"><button class="foto-x" data-acc="quitarTicket" data-em="' + em + '">×</button></span>' : '') +
-      '<button class="btn-txt" data-acc="ticket" data-em="' + em + '">' + (c.ticket ? 'Repetir foto del ticket' : '+ Foto del ticket') + '</button></div>' +
-      '<div class="nota">El ticket va en el email a administración.</div></div>';
-  };
+  const t = totales(V.lineas, V.iva);
   const r = nuevaRaiz(app);
   r.innerHTML = cabecera('Reparar ahora · valoración y cobro', { color: 'rojo', atras: 'volverFin' }) + '<div class="cuerpo">' +
     (inc.length ? '<div class="nota">Incidencias: <b style="color:#1f2933">' + esc(inc.map(x => x.texto).join(' · ').slice(0, 200)) + '</b></div>' : '') +
-    '<div class="aviso verde">Descuento aplicado: <b>' + esc(dto.texto) + '</b></div>' +
-    '<input class="txt" id="buscaVal" placeholder="Buscar en la tarifa (p. ej. «ventilador q350»)"><div id="resVal"></div>' +
-    '<div class="pills"><button class="pill" data-acc="servicio" data-v="mano de obra">+ Mano de obra</button><button class="pill" data-acc="servicio" data-v="desplazamiento">+ Desplazamiento</button></div>' +
-    bloque('Zehnder') + bloque('Norte') +
-    '<div class="tot g" style="padding:0 4px"><span>Total cliente</span><span id="totT">' + eur(t.total) + '</span></div>' +
-    (t.total ? '<div class="card"><h3>Aceptación del cliente · <span id="totA">' + eur(t.total) + '</span></h3>' +
-      (firmaA ? '<img class="firma-img" src="' + firmaA + '" data-acc="firmaA">' : '<div class="firma-vacia" data-acc="firmaA">Toca para que firme el cliente</div>') + '</div>' : '') +
-    cobro('Zehnder') + cobro('Norte') +
+    '<div class="pills"><button class="pill' + (!b.garantia ? ' act' : '') + '" data-acc="garantia" data-v="0">Fuera de garantía</button>' +
+    '<button class="pill' + (b.garantia ? ' act' : '') + '" data-acc="garantia" data-v="1">En garantía</button></div>' +
+    htmlValoracion(b, m, 'val', { garantia: b.garantia }) +
+    (t.total && !b.garantia ? await htmlAceptacion(b, 'val') : '') + htmlCobros(b, b.garantia) +
+    (b.garantia ? '<button class="btn sec" style="border-color:#6a1b9a;color:#6a1b9a" data-acc="irGarantia">Datos de garantía Zehnder ›</button>' : '') +
     '</div><div class="pie"><button class="btn rojo" data-acc="volverFin">Hecho · volver al cierre</button></div>';
   pintarImagenes(r);
   const repintar = () => ir('reparar', {}, true);
-  const anadir = tt => {
-    const cat = categoria(tt);
-    const d = cat === 'filtro' ? dto.filtros : (cat === 'pieza' ? dto.piezas : 0);
-    b.val.lineas.push({ ref: tt.ref, desc: tt.desc, cant: 1, pvp: tt.pvp === '' ? 0 : tt.pvp, manual: tt.pvp === '', cat: cat, emisor: cat === 'filtro' ? 'Norte' : 'Zehnder', dto: d });
-    guardar(); repintar();
-  };
-  enlazar(r, {
+  enlazar(r, Object.assign(accionesValoracion(b, m, repintar), {
     volverFin: async () => { await guardarYa(); b.paso = 'fin'; ir('mant'); },
-    addVal: el => { const tt = (m.tarifas || [])[Number(el.getAttribute('data-t'))]; if (tt) anadir(tt); },
-    servicio: el => {
-      const w = el.getAttribute('data-v');
-      const tt = (m.tarifas || []).find(x => norm(x.desc + ' ' + x.sub).indexOf(w) >= 0);
-      if (tt) anadir(tt);
-      else { b.val.lineas.push({ ref: '', desc: w === 'mano de obra' ? 'Mano de obra (h)' : 'Desplazamiento', cant: 1, pvp: 0, manual: true, cat: 'servicio', emisor: 'Zehnder', dto: 0 }); guardar(); repintar(); }
-    },
-    quitarL: el => { b.val.lineas.splice(Number(el.getAttribute('data-i')), 1); b.val.firma = ''; guardar(); repintar(); },
-    emisor: el => { const l = b.val.lineas[Number(el.getAttribute('data-i'))]; l.emisor = l.emisor === 'Zehnder' ? 'Norte' : 'Zehnder'; guardar(); repintar(); },
-    firmaA: async () => {
-      const bl = await pedirFirma('Aceptación · ' + eur(totales(b.val.lineas, b.val.iva).total), (b.persona || {}).nombre || '');
-      if (bl) { b.val.firma = await guardarArchivo(b, bl, 'firma', 'aceptacion'); await guardarYa(); repintar(); }
-    },
-    forma: el => {
-      const em = el.getAttribute('data-em'); const c = b.cobros[em] = b.cobros[em] || {};
-      c.forma = el.getAttribute('data-v'); guardar(); repintar();
-    },
-    ticket: async el => {
-      const em = el.getAttribute('data-em');
-      const bl = await elegirFotos(false);
-      if (bl[0]) { b.cobros[em].ticket = await guardarArchivo(b, bl[0], 'ticket', 'ticket_' + em); await guardarYa(); repintar(); }
-    },
-    quitarTicket: async el => { if (await confirmar('¿Quitar la foto del ticket?', 'Quitar')) { b.cobros[el.getAttribute('data-em')].ticket = ''; await guardarYa(); repintar(); } }
-  }, (ruta) => {
-    const mc = ruta.match(/^cobros\.(\w+)\.importe$/);
-    if (mc) { b.cobros[mc[1]].importeEditado = true; return; }
-    if (!/^val\.lineas\./.test(ruta)) return;
-    const tt = totales(b.val.lineas, b.val.iva);
-    b.val.lineas.forEach((l, i) => { const x = r.querySelector('#imp' + i); if (x) x.textContent = eur(importeLinea(l)); });
-    ['Zehnder', 'Norte'].forEach(em => {
-      const bi = r.querySelector('#bi' + em); if (bi) bi.textContent = eur(tt[em].base) + ' · ' + eur(tt[em].iva);
-      const st = r.querySelector('#st' + em); if (st) st.textContent = eur(tt[em].total);
-      const cb = r.querySelector('#cob' + em); if (cb) cb.textContent = eur(tt[em].total);
-    });
-    ['#totT', '#totA'].forEach(s => { const x = r.querySelector(s); if (x) x.textContent = eur(tt.total); });
-    ['Zehnder', 'Norte'].forEach(em => {
-      const c = b.cobros[em];
-      if (c && !c.importeEditado) { c.importe = fmtNum(tt[em].total, 2); const x = r.querySelector('[data-b="cobros.' + em + '.importe"]'); if (x) x.value = c.importe; }
-    });
-  });
-  r.querySelector('#buscaVal').addEventListener('input', e => {
-    const q = norm(e.target.value).split(/\s+/).filter(Boolean);
-    const box = r.querySelector('#resVal');
-    if (!q.length) { box.innerHTML = ''; return; }
-    box.innerHTML = '<div class="res-lista">' + buscarTarifa(m, q).map(x => '<button data-acc="addVal" data-t="' + x.i + '"><span>' + esc(x.t.desc) +
-      ' <span class="nota">' + esc(x.t.ref) + '</span></span><b>' + (x.t.pvp !== '' ? eur(x.t.pvp) : 'sin precio') + '</b></button>').join('') + '</div>';
-  });
+    garantia: el => { b.garantia = el.getAttribute('data-v') === '1'; guardar(); repintar(); },
+    irGarantia: async () => { await guardarYa(); ir('garantia', { volver: 'reparar' }); }
+  }), (ruta) => { alCambiarValoracion(r, b, ruta); });
 });

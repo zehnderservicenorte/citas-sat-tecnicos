@@ -9,6 +9,8 @@ import { CAMPOS } from './payload.js';
 import { generarPdf } from './pdf.js';
 import { nuevoMantenimiento } from './visita_mant.js';
 import { nuevoPM } from './visita_pm.js';
+import { nuevaReparacion, nuevoDiagnostico, numeroPresupuesto } from './visita_rep.js';
+import { presupuestoPdf } from './pdf_pres.js';
 
 export async function maestros() { return (await kv.get('maestros')) || {}; }
 
@@ -61,10 +63,16 @@ export async function abrirDesdeLista(vivId) {
       if (!sigue) return;
     }
     const esMant = /manten/i.test(v.tipoSolicitud || '') || /limpieza de conductos/i.test(v.trabajo || '');
-    const esPM = !esMant && /puesta en marcha/i.test(v.tipoSolicitud || '');
-    b = baseBorrador(v, esMant ? 'Mantenimiento' : (esPM ? 'Puesta en marcha' : 'Parte'));
-    if (esMant) nuevoMantenimiento(b, v, await maestros());
-    if (esPM) nuevoPM(b, v, await maestros());
+    const ts = String(v.tipoSolicitud || '');
+    const esPM = !esMant && /puesta en marcha/i.test(ts);
+    const esRep = !esMant && !esPM && /reparaci/i.test(ts);
+    const esDiag = !esMant && !esPM && !esRep && /diagn/i.test(ts);
+    b = baseBorrador(v, esMant ? 'Mantenimiento' : (esPM ? 'Puesta en marcha' : (esRep ? 'Reparación' : (esDiag ? 'Diagnóstico' : 'Parte'))));
+    const mm = await maestros();
+    if (esMant) nuevoMantenimiento(b, v, mm);
+    if (esPM) nuevoPM(b, v, mm);
+    if (esRep) nuevaReparacion(b, v, mm);
+    if (esDiag) nuevoDiagnostico(b, v, mm);
     await borradores.put(b);
   }
   abrirVisita(b);
@@ -75,6 +83,7 @@ export async function abrirDesdeLista(vivId) {
 export function pantallaDe(b) {
   if (b.tipo === 'Mantenimiento') return 'mant';
   if (b.tipo === 'Puesta en marcha') return b.nula ? 'pmnula' : 'pm';
+  if (b.tipo === 'Reparación' || b.tipo === 'Diagnóstico') return 'rep';
   return 'parte';
 }
 
@@ -188,6 +197,14 @@ export async function cerrarYEnviar(b, validar, opciones) {
     const blob = await generarPdf(b, m, await kv.get('firmaTecnico'), (await kv.get('usuario')) || {});
     if (b.pdf) { const viejo = await archivos.get(b.pdf); if (viejo && !viejo.fileId) await archivos.del(b.pdf); }
     b.pdf = await guardarArchivo(b, blob, 'pdf', nombrePdf(b));
+    // Diagnóstico pendiente de piezas: presupuesto P- del técnico (se genera en el móvil)
+    if (b.tipo === 'Diagnóstico' && (b.diag || {}).resultado === 'pendiente' && (b.pres || {}).lineas && b.pres.lineas.some(l => !l.quitada)) {
+      if (!b.presNumero) b.presNumero = await numeroPresupuesto(new Date());
+      const pp = await presupuestoPdf(b, m);
+      if (b.presPdf) { const viejo = await archivos.get(b.presPdf); if (viejo && !viejo.fileId) await archivos.del(b.presPdf); }
+      b.presPdf = await guardarArchivo(b, pp.blob, 'pdf', b.presNumero);
+      b.presTotales = { base: pp.base, iva: pp.iva, total: pp.total };
+    } else if (b.presPdf) { b.presPdf = ''; }
     b.estado = 'cerrada';
     await guardarYa();
     await encolarVisita(b);
@@ -201,7 +218,8 @@ export async function cerrarYEnviar(b, validar, opciones) {
 }
 
 export function nombrePdf(b) {
-  const t = b.tipo === 'Mantenimiento' ? 'Informe_mantenimiento' : (b.tipo === 'Puesta en marcha' ? (b.nula ? 'Informe_PM_nula' : 'Certificado_PM') : 'Parte_visita');
+  const t = b.tipo === 'Mantenimiento' ? 'Informe_mantenimiento' : (b.tipo === 'Puesta en marcha' ? (b.nula ? 'Informe_PM_nula' : 'Certificado_PM')
+    : (b.tipo === 'Reparación' ? 'Informe_reparacion' : (b.tipo === 'Diagnóstico' ? 'Informe_diagnostico' : 'Parte_visita')));
   if (b.tipo === 'Puesta en marcha') {
     const d = ((b.pm || {}).direccion || '').replace(/[^\wÁÉÍÓÚÑáéíóúñº ,.-]/g, '').trim().replace(/\s+/g, '_').slice(0, 50);
     return t + '_' + d + '_' + (b.cerradaEn || '').slice(0, 10);
@@ -231,12 +249,14 @@ registrar('cerrada', async (app) => {
     ((b.pm ? (b.nula ? 'Nula' : b.pm.resultado) : b.resultado) ? '<div class="kv"><span>Resultado</span><span>' + esc(b.pm ? (b.nula ? 'Nula' : b.pm.resultado) : b.resultado) + '</span></div>' : '') +
     '<div class="kv"><span>Finalizada</span><span>' + esc(fechaCorta(aFecha(b.cerradaEn)) + ' ' + String(b.cerradaEn || '').slice(11, 16)) + '</span></div></div>' +
     '<button class="btn" data-acc="verPdf">Ver informe PDF</button>' +
+    (b.presPdf ? '<button class="btn sec" data-acc="verPres">Ver presupuesto ' + esc(b.presNumero || '') + '</button>' : '') +
     '<button class="btn sec" data-acc="volver">Volver a Mi día</button>' +
     (b.estado !== 'subida' && b.estado !== 'subiendo' ? '<button class="btn-txt" data-acc="reabrir" style="color:#c5221f">Reabrir la visita para corregir algo</button>' : '') +
     '</div>';
   enlazar(r, {
     volver: () => { cerrarVisita(); ir('dia'); },
     verPdf: async () => { const u = await urlArchivo(b.pdf); if (u) window.open(u, '_blank'); },
+    verPres: async () => { const u = await urlArchivo(b.presPdf); if (u) window.open(u, '_blank'); },
     wa: async () => {
       const ok = await compartirWhatsApp(b);
       if (ok) { b.waEnviado = true; await guardarYa(); ir('cerrada', {}, true); }
@@ -257,13 +277,15 @@ export async function compartirWhatsApp(b) {
   const m = await maestros();
   const p = b.persona || {};
   const a = await archivos.get(b.pdf);
+  const ap = b.presPdf ? await archivos.get(b.presPdf) : null;
   const txt = String((m.ajustes || {}).whatsappTexto || 'Le enviamos el informe de la visita.')
     .replace('{nombre}', p.nombre || '').replace('{tipo}', String(b.tipo || '').toLowerCase())
     .replace('{fecha}', fechaCorta(aFecha(b.cerradaEn))).replace('{empresa}', (m.norte || {}).nombre || 'Zehnder Service Norte');
   if (a && navigator.canShare) {
-    const f = new File([a.blob], a.nombre, { type: 'application/pdf' });
-    if (navigator.canShare({ files: [f] })) {
-      try { await navigator.share({ files: [f], text: txt, title: a.nombre }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+    const fs = [new File([a.blob], a.nombre, { type: 'application/pdf' })];
+    if (ap) fs.push(new File([ap.blob], ap.nombre, { type: 'application/pdf' }));
+    if (navigator.canShare({ files: fs })) {
+      try { await navigator.share({ files: fs, text: txt, title: a.nombre }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
     }
   }
   // Sin "compartir": se descarga el PDF y se abre el chat para adjuntarlo a mano

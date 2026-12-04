@@ -4,6 +4,7 @@ import { blobADataURL, fechaTexto, fechaCorta, aFecha, fmtNum, eur } from './uti
 const low = x => String(x || '').toLowerCase();
 import { caudales, totales, importeLinea } from './calc.js';
 import { certificadoPM, informeNula } from './pdf_pm.js';
+import { informeReparacion, informeDiagnostico } from './pdf_rep.js';
 
 const W = 595.28, H = 841.89, M = 45;
 const TEAL = [0, 71, 79], GRIS_CL = [238, 243, 244], LINEA = [201, 214, 216], ROJO = [197, 34, 31], VERDE = [19, 115, 51], GRIS = [123, 135, 148];
@@ -195,6 +196,8 @@ export async function generarPdf(b, m, firmaTecnico, usuario) {
   const ft = firmaTecnico ? await dataArchivoBlob(firmaTecnico) : null;
   const fc = await dataArchivo(b.firmaCliente);
   if (b.tipo === 'Puesta en marcha') return b.nula ? informeNula(b, m, logos, ft, usuario) : certificadoPM(b, m, ft, usuario);
+  if (b.tipo === 'Reparación') return informeReparacion(b, m, logos, fc, ft, usuario);
+  if (b.tipo === 'Diagnóstico') return informeDiagnostico(b, m, logos, fc, ft, usuario);
   return b.tipo === 'Mantenimiento' ? informeMant(b, m, logos, fc, ft, usuario) : parteGenerico(b, m, logos, fc, ft, usuario);
 }
 

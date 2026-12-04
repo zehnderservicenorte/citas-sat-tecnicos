@@ -56,7 +56,7 @@ async function cargarImagen(file) {
 /** Guarda un Blob como archivo de la visita. tipo: foto | firma | ticket | pdf */
 export async function guardarArchivo(b, blob, tipo, nombreBase) {
   const id = uuid();
-  const ext = blob.type === 'application/pdf' ? 'pdf' : (blob.type === 'image/png' ? 'png' : 'jpg');
+  const ext = blob.type === 'application/pdf' ? 'pdf' : (blob.type === 'image/png' ? 'png' : (/^video\//.test(blob.type) ? (blob.type.split('/')[1] || 'mp4').replace('quicktime', 'mov') : 'jpg'));
   const n = (nombreBase || tipo) + '_' + id.slice(0, 6) + '.' + ext;
   await archivos.put({ id: id, uuid: b.uuid, vivId: b.vivId, tipo: tipo, nombre: n, blob: blob, creado: Date.now() });
   return id;
