@@ -11,6 +11,7 @@ import { nuevoMantenimiento } from './visita_mant.js';
 import { nuevoPM } from './visita_pm.js';
 import { nuevaReparacion, nuevoDiagnostico, numeroPresupuesto } from './visita_rep.js';
 import { presupuestoPdf } from './pdf_pres.js';
+import { nuevaAsistencia } from './visita_asis.js';
 
 export async function maestros() { return (await kv.get('maestros')) || {}; }
 
@@ -67,12 +68,14 @@ export async function abrirDesdeLista(vivId) {
     const esPM = !esMant && /puesta en marcha/i.test(ts);
     const esRep = !esMant && !esPM && /reparaci/i.test(ts);
     const esDiag = !esMant && !esPM && !esRep && /diagn/i.test(ts);
-    b = baseBorrador(v, esMant ? 'Mantenimiento' : (esPM ? 'Puesta en marcha' : (esRep ? 'Reparación' : (esDiag ? 'Diagnóstico' : 'Parte'))));
+    const esAsis = !esMant && !esPM && !esRep && !esDiag && /asisten|asesor/i.test(ts);
+    b = baseBorrador(v, esMant ? 'Mantenimiento' : (esPM ? 'Puesta en marcha' : (esRep ? 'Reparación' : (esDiag ? 'Diagnóstico' : (esAsis ? 'Asistencia' : 'Parte')))));
     const mm = await maestros();
     if (esMant) nuevoMantenimiento(b, v, mm);
     if (esPM) nuevoPM(b, v, mm);
     if (esRep) nuevaReparacion(b, v, mm);
     if (esDiag) nuevoDiagnostico(b, v, mm);
+    if (esAsis) nuevaAsistencia(b, v, mm);
     await borradores.put(b);
   }
   abrirVisita(b);
@@ -84,6 +87,7 @@ export function pantallaDe(b) {
   if (b.tipo === 'Mantenimiento') return 'mant';
   if (b.tipo === 'Puesta en marcha') return b.nula ? 'pmnula' : 'pm';
   if (b.tipo === 'Reparación' || b.tipo === 'Diagnóstico') return 'rep';
+  if (b.tipo === 'Asistencia') return 'asis';
   return 'parte';
 }
 
@@ -219,7 +223,7 @@ export async function cerrarYEnviar(b, validar, opciones) {
 
 export function nombrePdf(b) {
   const t = b.tipo === 'Mantenimiento' ? 'Informe_mantenimiento' : (b.tipo === 'Puesta en marcha' ? (b.nula ? 'Informe_PM_nula' : 'Certificado_PM')
-    : (b.tipo === 'Reparación' ? 'Informe_reparacion' : (b.tipo === 'Diagnóstico' ? 'Informe_diagnostico' : 'Parte_visita')));
+    : (b.tipo === 'Reparación' ? 'Informe_reparacion' : (b.tipo === 'Diagnóstico' ? 'Informe_diagnostico' : (b.tipo === 'Asistencia' ? 'Parte_asistencia' : 'Parte_visita'))));
   if (b.tipo === 'Puesta en marcha') {
     const d = ((b.pm || {}).direccion || '').replace(/[^\wÁÉÍÓÚÑáéíóúñº ,.-]/g, '').trim().replace(/\s+/g, '_').slice(0, 50);
     return t + '_' + d + '_' + (b.cerradaEn || '').slice(0, 10);

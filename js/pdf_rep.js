@@ -120,3 +120,39 @@ async function firmas(doc, b, fc, ft, u) {
   const fin = String(b.cerradaEn || '');
   await doc.firmas(fc, (b.firmaClienteNombre || (b.persona || {}).nombre || '') + (fc ? ' · ' + fechaCorta(aFecha(fin)) + ' ' + fin.slice(11, 16) : ''), ft, (u.nombre || '') + ' · Zehnder Service');
 }
+
+const TIPOS_ASIS = { obra: 'Asistencia a instalador en obra', telefonica: 'Asistencia telefónica', am: 'Asistencia a area manager' };
+
+/** Parte de asistencia (documento interno para administración) */
+export async function informeAsistencia(b, m, logos, fc, ft, u) {
+  const v = b.ctx || {}, a = b.asis || {}, pp = v.persona || {};
+  const doc = new Doc('Parte de asistencia', [TIPOS_ASIS[a.tipo] || 'Asistencia', a.ots || v.num].filter(Boolean).join(' · '), logos);
+  const fin = aFecha(b.cerradaEn) || new Date();
+  const h = (() => { const p = s => { const x = String(s || '').match(/^(\d{1,2}):(\d{2})/); return x ? +x[1] * 60 + +x[2] : NaN; }; const d = p(a.salida) - p(a.llegada); return isNaN(d) || d <= 0 ? '' : String(Math.round(d / 60 * 100) / 100).replace('.', ',') + ' h'; })();
+  doc.datos([
+    ['Tipo:', TIPOS_ASIS[a.tipo] || ''],
+    [a.tipo === 'am' ? 'Area manager / motivo:' : 'Solicitante:', a.solicitante || ''],
+    ['Contacto:', a.contacto || ''],
+    ['Nº OT / S Zehnder:', a.ots || ''],
+    ['Lugar:', [pp.direccion, pp.poblacion].filter(Boolean).join(', ')],
+    ['Fecha:', fechaCorta(fin)],
+    ['Horario:', [a.llegada, a.salida].filter(Boolean).join(' - ') + (h ? ' (' + h + ')' : '')],
+    ['Km:', a.tipo === 'am' ? (a.km || '') : ''],
+    ['Técnico:', u.nombre || '']
+  ]);
+  if ((a.temas || []).length) { doc.seccion('Temas tratados'); doc.parrafo(a.temas.join(' · ')); }
+  doc.seccion('Descripción'); doc.parrafo(a.descripcion || '-');
+  if ((a.fotos || []).length) { doc.seccion('Fotos'); await doc.fotos(a.fotos.map((id, i) => ({ id: id, pie: 'Img.' + (i + 1) }))); }
+  doc.seccion('Importe');
+  if (a.tipo === 'am') doc.parrafo('Sin cargo (apoyo comercial).');
+  else {
+    const t = totales((b.val || {}).lineas, (b.val || {}).iva);
+    doc.tabla(['Concepto', 'Ud.', 'Factura', 'Importe'], ((b.val || {}).lineas || []).filter(l => !l.quitada).map(l => [l.desc, String(l.cant), l.emisor, eur(Number(l.cant || 0) * Number(l.pvp || 0) * (1 - Number(l.dto || 0) / 100))])
+      .concat([['Total (IVA incluido)', '', '', eur(t.total)]]), [W - 2 * M - 210, 40, 70, 100], { alinear: { 1: 'center', 3: 'right' }, negrita: (f, c, n) => false });
+  }
+  if (a.obsInternas) { doc.seccion('Observaciones internas'); doc.parrafo(a.obsInternas); }
+  doc.sitio(120);
+  await doc.firmas(fc, b.firmaClienteNombre || '', ft, (u.nombre || '') + ' · Zehnder Service');
+  doc.pies(PIE_ZEHNDER);
+  return doc.blob();
+}

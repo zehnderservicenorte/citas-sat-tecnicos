@@ -96,6 +96,16 @@ export function payloadDe(b, mapa) {
     }
     p.fotos = [];
   }
+  if (b.tipo === 'Asistencia') {
+    const a = b.asis || {};
+    p.asis = { tipo: a.tipo, solicitante: a.solicitante, contacto: a.contacto, ots: a.ots, temas: a.temas, llegada: a.llegada, salida: a.salida, km: a.km,
+      obsInternas: a.obsInternas, fotos: (a.fotos || []).map(ref).filter(Boolean) };
+    p.subtipo = { obra: 'A instalador en obra', telefonica: 'Telefónica', am: 'A area manager' }[a.tipo] || '';
+    p.resultado = 'Realizada';
+    p.observaciones = a.descripcion || '';
+    p.envio = { email: false, whatsapp: false };
+    p.fotos = [];
+  }
   if (b.diagPrevio) p.diagPrevio = { texto: b.diagPrevio.texto || '', sintomas: b.diagPrevio.sintomas || [] };
   p.garantia = !!b.garantia;
   if (b.garantia && b.garantiaDatos) {
