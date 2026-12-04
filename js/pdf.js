@@ -3,20 +3,21 @@ import { archivos } from './db.js';
 import { blobADataURL, fechaTexto, fechaCorta, aFecha, fmtNum, eur } from './util.js';
 const low = x => String(x || '').toLowerCase();
 import { caudales, totales, importeLinea } from './calc.js';
+import { certificadoPM, informeNula } from './pdf_pm.js';
 
 const W = 595.28, H = 841.89, M = 45;
 const TEAL = [0, 71, 79], GRIS_CL = [238, 243, 244], LINEA = [201, 214, 216], ROJO = [197, 34, 31], VERDE = [19, 115, 51], GRIS = [123, 135, 148];
 const ARRIBA = 120, ABAJO = H - 78;
 const _img = {};
 
-async function imagen(url) {
+export async function imagen(url) {
   if (_img[url]) return _img[url];
   const r = await fetch(url);
   _img[url] = await blobADataURL(await r.blob());
   return _img[url];
 }
 
-async function dataArchivo(id) {
+export async function dataArchivo(id) {
   if (!id) return null;
   const a = await archivos.get(id);
   if (!a) return null;
@@ -26,14 +27,15 @@ async function dataArchivo(id) {
 }
 
 /** Caracteres que las fuentes estándar del PDF no tienen */
-function t(s) {
+export function t(s) {
   return String(s === null || s === undefined ? '' : s)
-    .replace(/−/g, '-').replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/→/g, '->').replace(/✓/g, 'OK').replace(/✗/g, 'X')
+    .replace(/³/g, '3').replace(/²/g, '2').replace(/−/g, '-').replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/→/g, '->').replace(/✓/g, 'OK').replace(/✗/g, 'X')
     .replace(/[←-⇿☀-➿\uD800-\uDFFF]/g, '');
 }
 
-class Doc {
-  constructor(titulo, subtitulo, logos) {
+export class Doc {
+  constructor(titulo, subtitulo, logos, color) {
+    this.color = color || TEAL;
     const { jsPDF } = window.jspdf;
     this.pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
     this.titulo = titulo; this.sub = subtitulo; this.logos = logos;
@@ -42,7 +44,7 @@ class Doc {
   }
   fondo() {
     const p = this.pdf;
-    p.setFillColor(...TEAL); p.rect(M, 23, W - 2 * M, 72, 'F');
+    p.setFillColor(...this.color); p.rect(M, 23, W - 2 * M, 72, 'F');
     p.setTextColor(255, 255, 255); p.setFont('helvetica', 'normal'); p.setFontSize(20); p.text(t(this.titulo), M + 16, 58);
     p.setFontSize(9); p.text(t(this.sub), M + 16, 76);
     if (this.logos.z) p.addImage(this.logos.z, 'PNG', W - M - 70, 28, 62, 57);
@@ -127,17 +129,20 @@ class Doc {
       const par = [];
       for (const f of lista.slice(i, i + 2)) { const d = await dataArchivo(f.id); if (d) par.push(Object.assign(d, { pie: f.pie })); }
       if (!par.length) continue;
+      this.pdf.setFontSize(8); this.pdf.setFont('helvetica', 'normal');
+      par.forEach(d => { d.lineas = this.pdf.splitTextToSize(t(d.pie || ''), cw).slice(0, 5); });
+      const nl = Math.max(...par.map(d => d.lineas.length));
       const alto = Math.max(...par.map(d => Math.min(cw * 0.8 * d.h / d.w, 200)));
-      this.sitio(alto + 24);
+      this.sitio(alto + 14 + nl * 10);
       par.forEach((d, k) => {
         let w = cw * 0.8, h = w * d.h / d.w;
         if (h > 200) { h = 200; w = h * d.w / d.h; }
         const x = M + k * (cw + 14);
         this.pdf.addImage(d.d, d.tipo, x, this.y, w, h);
         this.pdf.setFontSize(8); this.pdf.setFont('helvetica', 'normal');
-        this.pdf.text(this.pdf.splitTextToSize(t(d.pie || ''), cw)[0] || '', x, this.y + h + 11);
+        d.lineas.forEach((l, k) => this.pdf.text(l, x, this.y + alto + 11 + k * 10));
       });
-      this.y += alto + 20;
+      this.y += alto + 14 + nl * 10;
     }
   }
   async firmas(cli, cliNombre, tec, tecNombre) {
@@ -174,7 +179,7 @@ class Doc {
   blob() { return this.pdf.output('blob'); }
 }
 
-const PIE_ZEHNDER = ['Zehnder Group Ibérica Indoor Climate, S.A.U. · Raimon Casellas, 131 · 08205 · Sabadell · Barcelona',
+export const PIE_ZEHNDER = ['Zehnder Group Ibérica Indoor Climate, S.A.U. · Raimon Casellas, 131 · 08205 · Sabadell · Barcelona',
   'España T +34 900 700 110 · info@zehnder.es · www.zehnder.es · CIF ESA-59069922'];
 
 function frasesResultado(tipoTxt) {
@@ -189,16 +194,17 @@ export async function generarPdf(b, m, firmaTecnico, usuario) {
   const logos = { z: await imagen('img/logo_zehnder.png'), s: await imagen('img/logo_service.png') };
   const ft = firmaTecnico ? await dataArchivoBlob(firmaTecnico) : null;
   const fc = await dataArchivo(b.firmaCliente);
+  if (b.tipo === 'Puesta en marcha') return b.nula ? informeNula(b, m, logos, ft, usuario) : certificadoPM(b, m, ft, usuario);
   return b.tipo === 'Mantenimiento' ? informeMant(b, m, logos, fc, ft, usuario) : parteGenerico(b, m, logos, fc, ft, usuario);
 }
 
-async function dataArchivoBlob(blob) {
+export async function dataArchivoBlob(blob) {
   const d = await blobADataURL(blob);
   const dim = await new Promise(ok => { const i = new Image(); i.onload = () => ok({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => ok({ w: 3, h: 1 }); i.src = d; });
   return { d: d, w: dim.w, h: dim.h, tipo: 'PNG' };
 }
 
-function cabeceraComun(doc, b, m, refTxt, intro) {
+export function cabeceraComun(doc, b, m, refTxt, intro) {
   const v = b.ctx || {}, pp = v.persona || {};
   const lugar = (m.norte && m.norte.poblacion) || 'Morga';
   const fin = aFecha(b.cerradaEn) || new Date();

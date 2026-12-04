@@ -1,12 +1,12 @@
 /* Guarda la app en el móvil para que abra siempre, con o sin cobertura.
    Al publicar cambios, sube VERSION para que los móviles descarguen la nueva. */
-const VERSION = 'sat-tec-1.0.2';
+const VERSION = 'sat-tec-1.1.0';
 const ARCHIVOS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'lib/jspdf.umd.min.js',
-  'img/icono-192.png', 'img/icono-512.png', 'img/logo_zehnder.png', 'img/logo_service.png',
+  'img/icono-192.png', 'img/icono-512.png', 'img/logo_zehnder.png', 'img/logo_service.png', 'img/cert_cabecera.png', 'img/cert_pie.png',
   'js/app.js', 'js/config.js', 'js/db.js', 'js/util.js', 'js/api.js', 'js/sync.js', 'js/payload.js', 'js/calc.js',
   'js/ui.js', 'js/fotos.js', 'js/firma.js', 'js/pdf.js', 'js/pant_inicio.js', 'js/pant_dia.js', 'js/pant_ajustes.js',
-  'js/visita.js', 'js/visita_mant.js'
+  'js/visita.js', 'js/visita_mant.js', 'js/visita_pm.js', 'js/calc_pm.js', 'js/pdf_pm.js'
 ];
 
 self.addEventListener('install', e => {

@@ -8,6 +8,7 @@ import { pedirFirma } from './firma.js';
 import { CAMPOS } from './payload.js';
 import { generarPdf } from './pdf.js';
 import { nuevoMantenimiento } from './visita_mant.js';
+import { nuevoPM } from './visita_pm.js';
 
 export async function maestros() { return (await kv.get('maestros')) || {}; }
 
@@ -60,13 +61,21 @@ export async function abrirDesdeLista(vivId) {
       if (!sigue) return;
     }
     const esMant = /manten/i.test(v.tipoSolicitud || '') || /limpieza de conductos/i.test(v.trabajo || '');
-    b = baseBorrador(v, esMant ? 'Mantenimiento' : 'Parte');
+    const esPM = !esMant && /puesta en marcha/i.test(v.tipoSolicitud || '');
+    b = baseBorrador(v, esMant ? 'Mantenimiento' : (esPM ? 'Puesta en marcha' : 'Parte'));
     if (esMant) nuevoMantenimiento(b, v, await maestros());
+    if (esPM) nuevoPM(b, v, await maestros());
     await borradores.put(b);
   }
   abrirVisita(b);
   if (b.estado !== 'borrador') return ir('cerrada');
-  ir(b.tipo === 'Mantenimiento' ? 'mant' : 'parte');
+  ir(pantallaDe(b));
+}
+
+export function pantallaDe(b) {
+  if (b.tipo === 'Mantenimiento') return 'mant';
+  if (b.tipo === 'Puesta en marcha') return b.nula ? 'pmnula' : 'pm';
+  return 'parte';
 }
 
 /* ---------------- Ficha editable (común): persona, equipo, instalación ---------------- */
@@ -160,16 +169,18 @@ export function htmlEnvio(b) {
 
 /* ---------------- Cierre común ---------------- */
 
-export async function cerrarYEnviar(b, validar) {
+export async function cerrarYEnviar(b, validar, opciones) {
+  const op = opciones || {};
   if (validar) {
     const err = validar(b);
     if (err) { toast(err, 'error'); return; }
   }
-  if (!b.firmaCliente) {
+  if (!op.sinFirmaCliente && !b.firmaCliente) {
     const sigue = await confirmar('Falta la firma del cliente. ¿Cerrar la visita sin firma?', 'Cerrar sin firma', 'Volver');
     if (!sigue) return;
   }
-  if (!(await confirmar('¿Finalizar la visita? Se generará el informe y se enviará en cuanto haya cobertura.', 'Finalizar'))) return;
+  if (!(await confirmar(op.sinFirmaCliente ? '¿Firmar y enviar a administración? Se generan los documentos y se envían en cuanto haya cobertura.'
+    : '¿Finalizar la visita? Se generará el informe y se enviará en cuanto haya cobertura.', op.sinFirmaCliente ? 'Firmar y enviar' : 'Finalizar'))) return;
   toast('Generando el informe…');
   try {
     b.cerradaEn = isoLocal(new Date());
@@ -190,7 +201,11 @@ export async function cerrarYEnviar(b, validar) {
 }
 
 export function nombrePdf(b) {
-  const t = b.tipo === 'Mantenimiento' ? 'Informe_mantenimiento' : 'Parte_visita';
+  const t = b.tipo === 'Mantenimiento' ? 'Informe_mantenimiento' : (b.tipo === 'Puesta en marcha' ? (b.nula ? 'Informe_PM_nula' : 'Certificado_PM') : 'Parte_visita');
+  if (b.tipo === 'Puesta en marcha') {
+    const d = ((b.pm || {}).direccion || '').replace(/[^\wÁÉÍÓÚÑáéíóúñº ,.-]/g, '').trim().replace(/\s+/g, '_').slice(0, 50);
+    return t + '_' + d + '_' + (b.cerradaEn || '').slice(0, 10);
+  }
   const n = ((b.persona || {}).nombre || '').replace(/[^\wÁÉÍÓÚÑáéíóúñ ]/g, '').trim().replace(/\s+/g, '_').slice(0, 30);
   return t + '_' + ((b.ctx || {}).num || '') + '_' + n + '_' + (b.cerradaEn || '').slice(0, 10);
 }
@@ -201,7 +216,7 @@ registrar('cerrada', async (app) => {
   const p = b.persona || {};
   const r = nuevaRaiz(app);
   let estado;
-  if (b.estado === 'subida') estado = '<div class="aviso verde"><b>Subida al servidor ✓</b>' + (b.envio.email && p.email ? '<br>Informe enviado por email a ' + esc(p.email) : '') + '<br>Administración ya lo tiene.</div>';
+  if (b.estado === 'subida') estado = '<div class="aviso verde"><b>Subida al servidor ✓</b>' + (b.envio.email && p.email ? '<br>Informe enviado por email a ' + esc(p.email) : '') + '<br>Administración ya lo tiene' + (b.pm ? ' (con el albarán valorado)' : '') + '.</div>';
   else if (enCola && enCola.error) estado = '<div class="aviso rojo"><b>Error al subir:</b> ' + esc(enCola.error) + '<br>Se reintentará. Si sigue, avisa a administración.</div>';
   else estado = '<div class="aviso naranja"><b>Guardada en el móvil.</b> Se subirá sola en cuanto haya cobertura. No hace falta hacer nada más.</div>';
   const waPend = b.envio.whatsapp && p.telefono && !b.waEnviado;
@@ -212,8 +227,8 @@ registrar('cerrada', async (app) => {
     : '<div class="aviso verde">WhatsApp enviado ✓ <button class="btn-txt" data-acc="wa">Volver a enviar</button></div>') : '';
   r.innerHTML = cabecera('Visita finalizada', { atras: 'volver' }) + '<div class="cuerpo">' + waHtml + estado +
     '<div class="card"><div class="kv"><span>Cliente</span><span>' + esc(p.nombre || '') + '</span></div>' +
-    '<div class="kv"><span>Tipo</span><span>' + esc(b.tipo + (b.subtipo ? ' · ' + b.subtipo : '')) + '</span></div>' +
-    (b.resultado ? '<div class="kv"><span>Resultado</span><span>' + esc(b.resultado) + '</span></div>' : '') +
+    '<div class="kv"><span>Tipo</span><span>' + esc(b.tipo + (b.subtipo ? ' · ' + b.subtipo : '') + (b.nula ? ' NULA' : '')) + '</span></div>' +
+    ((b.pm ? (b.nula ? 'Nula' : b.pm.resultado) : b.resultado) ? '<div class="kv"><span>Resultado</span><span>' + esc(b.pm ? (b.nula ? 'Nula' : b.pm.resultado) : b.resultado) + '</span></div>' : '') +
     '<div class="kv"><span>Finalizada</span><span>' + esc(fechaCorta(aFecha(b.cerradaEn)) + ' ' + String(b.cerradaEn || '').slice(11, 16)) + '</span></div></div>' +
     '<button class="btn" data-acc="verPdf">Ver informe PDF</button>' +
     '<button class="btn sec" data-acc="volver">Volver a Mi día</button>' +
@@ -233,7 +248,7 @@ registrar('cerrada', async (app) => {
       if (c) await cola.del(c.id);
       b.estado = 'borrador';
       await guardarYa(); await contarPendientes();
-      ir(b.tipo === 'Mantenimiento' ? 'mant' : 'parte');
+      ir(pantallaDe(b));
     }
   });
 });

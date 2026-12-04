@@ -1,6 +1,7 @@
 /* Datos que se envían al servidor al subir una visita cerrada */
 import { caudales, totales, importeLinea } from './calc.js';
 import { n0 } from './util.js';
+import { tipologiaTexto } from './calc_pm.js';
 
 /** Campos editables por el técnico (destino en el Sheet y etiqueta para el historial) */
 export const CAMPOS = [
@@ -59,6 +60,18 @@ export function payloadDe(b, mapa) {
     p.caudales = caudales(b.caudales, 15);
     p.limpieza = b.limpieza || {};
     p.material = b.material || [];
+  } else if (b.tipo === 'Puesta en marcha') {
+    const pm = b.pm || {};
+    p.tipo = b.nula ? 'Puesta en marcha nula' : 'Puesta en marcha';
+    p.resultado = b.nula ? 'Nula' : (pm.resultado || '');
+    p.observaciones = b.nula ? [(b.nulaDatos || {}).visita, (b.nulaDatos || {}).conclusiones].filter(Boolean).join('\n\n')
+      : (pm.obs || []).map(o => o.texto).join('\n') + (pm.recomendaciones ? '\nRecomendaciones: ' + pm.recomendaciones : '');
+    p.pm = Object.assign({}, pm, { tipologia: tipologiaTexto((pm.recs || [])[0] || {}) });
+    p.recuperadores = (pm.recs || []).map(r => ({ modelo: r.modelo, numSerie: r.numSerie, intercambiador: r.intercambiador, regulacion: r.regulacion }));
+    p.albaran = { llegada: pm.llegada || '', salida: pm.salida || '', lineas: (b.albaran || []).map(l => ({ ref: l.ref || '', desc: l.desc || '', cant: n0(l.cant) })) };
+    p.fotosInternas = (b.fotosInt || []).map(f => Object.assign({ etiqueta: f.etiqueta || '', nota: f.nota || '' }, ref(f.id) || {})).filter(x => x.fileId);
+    if (b.nula) p.nula = Object.assign({}, b.nulaDatos, { fotos: ((b.nulaDatos || {}).fotos || []).map(f => Object.assign({ desc: f.desc || '' }, ref(f.id) || {})) });
+    p.envio = { email: false, whatsapp: false };
   } else {
     p.fotos = (b.fotos || []).map(ref).filter(Boolean);
   }

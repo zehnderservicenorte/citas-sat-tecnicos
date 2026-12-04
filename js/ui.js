@@ -116,7 +116,7 @@ export function enlazar(raiz, acciones, onCambio) {
     if (!el || !raiz.contains(el)) return;
     const acc = el.getAttribute('data-acc');
     const f = acciones[acc];
-    if (f) { e.preventDefault(); await f(el, e); }
+    if (f) { if (el.tagName !== 'INPUT') e.preventDefault(); await f(el, e); }
   });
 }
 
