@@ -54,6 +54,11 @@ export async function abrirDesdeLista(vivId) {
     const datos = (await kv.get('visitas')) || { visitas: [] };
     const v = (datos.visitas || []).find(x => x.vivId === vivId);
     if (!v) { toast('No encuentro esta visita en el móvil', 'error'); return; }
+    if (v.recibida || v.estado === 'REALIZADA') {
+      const sigue = await confirmar('Esta visita ya está realizada' + (v.recibida ? ' y su informe está en el servidor' : '') +
+        '.\n¿Quieres abrirla de nuevo para hacer otro parte?', 'Abrir de nuevo', 'No');
+      if (!sigue) return;
+    }
     const esMant = /manten/i.test(v.tipoSolicitud || '') || /limpieza de conductos/i.test(v.trabajo || '');
     b = baseBorrador(v, esMant ? 'Mantenimiento' : 'Parte');
     if (esMant) nuevoMantenimiento(b, v, await maestros());
@@ -199,20 +204,29 @@ registrar('cerrada', async (app) => {
   if (b.estado === 'subida') estado = '<div class="aviso verde"><b>Subida al servidor ✓</b>' + (b.envio.email && p.email ? '<br>Informe enviado por email a ' + esc(p.email) : '') + '<br>Administración ya lo tiene.</div>';
   else if (enCola && enCola.error) estado = '<div class="aviso rojo"><b>Error al subir:</b> ' + esc(enCola.error) + '<br>Se reintentará. Si sigue, avisa a administración.</div>';
   else estado = '<div class="aviso naranja"><b>Guardada en el móvil.</b> Se subirá sola en cuanto haya cobertura. No hace falta hacer nada más.</div>';
-  r.innerHTML = cabecera('Visita finalizada', { atras: 'volver' }) + '<div class="cuerpo">' + estado +
+  const waPend = b.envio.whatsapp && p.telefono && !b.waEnviado;
+  const waHtml = (b.envio.whatsapp && p.telefono) ? (waPend
+    ? '<div class="aviso naranja" style="display:flex;flex-direction:column;gap:8px"><b>Falta un paso: enviar el informe por WhatsApp</b>' +
+      '<span>El email lo manda el servidor solo, pero el WhatsApp tiene que salir de tu móvil: pulsa el botón, elige <b>WhatsApp</b> y el contacto ' + esc(p.nombre || '') + ' (' + esc(p.telefono) + ').</span>' +
+      '<button class="btn wa" data-acc="wa">📲 Enviar informe por WhatsApp</button><button class="btn-txt" data-acc="waHecho">Ya lo he enviado</button></div>'
+    : '<div class="aviso verde">WhatsApp enviado ✓ <button class="btn-txt" data-acc="wa">Volver a enviar</button></div>') : '';
+  r.innerHTML = cabecera('Visita finalizada', { atras: 'volver' }) + '<div class="cuerpo">' + waHtml + estado +
     '<div class="card"><div class="kv"><span>Cliente</span><span>' + esc(p.nombre || '') + '</span></div>' +
     '<div class="kv"><span>Tipo</span><span>' + esc(b.tipo + (b.subtipo ? ' · ' + b.subtipo : '')) + '</span></div>' +
     (b.resultado ? '<div class="kv"><span>Resultado</span><span>' + esc(b.resultado) + '</span></div>' : '') +
     '<div class="kv"><span>Finalizada</span><span>' + esc(fechaCorta(aFecha(b.cerradaEn)) + ' ' + String(b.cerradaEn || '').slice(11, 16)) + '</span></div></div>' +
     '<button class="btn" data-acc="verPdf">Ver informe PDF</button>' +
-    (b.envio.whatsapp && p.telefono ? '<button class="btn wa" data-acc="wa">Enviar informe por WhatsApp</button>' : '') +
     '<button class="btn sec" data-acc="volver">Volver a Mi día</button>' +
     (b.estado !== 'subida' && b.estado !== 'subiendo' ? '<button class="btn-txt" data-acc="reabrir" style="color:#c5221f">Reabrir la visita para corregir algo</button>' : '') +
     '</div>';
   enlazar(r, {
     volver: () => { cerrarVisita(); ir('dia'); },
     verPdf: async () => { const u = await urlArchivo(b.pdf); if (u) window.open(u, '_blank'); },
-    wa: () => compartirWhatsApp(b),
+    wa: async () => {
+      const ok = await compartirWhatsApp(b);
+      if (ok) { b.waEnviado = true; await guardarYa(); ir('cerrada', {}, true); }
+    },
+    waHecho: async () => { b.waEnviado = true; await guardarYa(); ir('cerrada', {}, true); },
     reabrir: async () => {
       if (!(await confirmar('La visita vuelve a estar abierta y sale de la cola. Al finalizar de nuevo se genera otro informe.', 'Reabrir'))) return;
       const c = (await cola.todos()).find(x => x.uuid === b.uuid);
@@ -234,7 +248,7 @@ export async function compartirWhatsApp(b) {
   if (a && navigator.canShare) {
     const f = new File([a.blob], a.nombre, { type: 'application/pdf' });
     if (navigator.canShare({ files: [f] })) {
-      try { await navigator.share({ files: [f], text: txt, title: a.nombre }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      try { await navigator.share({ files: [f], text: txt, title: a.nombre }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
     }
   }
   // Sin "compartir": se descarga el PDF y se abre el chat para adjuntarlo a mano
@@ -242,4 +256,5 @@ export async function compartirWhatsApp(b) {
   let tel = telLimpio(p.telefono).replace(/^\+/, '');
   if (tel.length === 9) tel = ((m.ajustes || {}).prefijoPais || '34') + tel;
   window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(txt), '_blank');
+  return false;
 }

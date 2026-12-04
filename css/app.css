@@ -150,3 +150,17 @@ textarea.txt, .campo textarea { min-height: 84px; resize: vertical; line-height:
 #toast.ver { opacity: 1; transform: translateX(-50%) translateY(0); }
 #toast.error { background: var(--rojo); } #toast.ok { background: #1e8e3e; }
 .oculto { display: none !important; }
+
+/* Calendario de Mi día */
+.cal-cab { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.cal > span { font-size: 11px; font-weight: 700; color: var(--gris); padding: 2px 0; }
+.cal > span.finde { color: var(--rojo); }
+.cal-d { position: relative; border: 0; background: #fff; border-radius: 8px; padding: 9px 0 12px; font-weight: 600; font-size: 14px; }
+.cal-d.finde { color: var(--rojo); }
+.cal-d.con { background: #cfe0f3; color: var(--azul-osc); }
+.cal-d.con.finde { background: #f6d6d3; }
+.cal-d small { position: absolute; left: 0; right: 0; bottom: 1px; font-size: 9px; font-weight: 700; }
+.cal-d.hoy { outline: 2px solid var(--azul); }
+.cal-d.sel { background: var(--azul); color: #fff; }
+.cal-muestra { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #cfe0f3; vertical-align: -2px; }

@@ -2,7 +2,7 @@
    Nada se borra del móvil hasta que el servidor confirma que lo ha recibido. */
 import { kv, borradores, archivos, cola } from './db.js';
 import { llamar, ErrorApi } from './api.js';
-import { blobADataURL, isoLocal } from './util.js';
+import { blobADataURL, isoLocal, claveDia } from './util.js';
 import { payloadDe } from './payload.js';
 
 const oyentes = new Set();
@@ -22,7 +22,11 @@ export async function bajar(forzarMaestros) {
   if (estado.bajando) return false;
   estado.bajando = true; avisar();
   try {
-    const v = await llamar('visitas', {});
+    const hoy = new Date();
+    const desde = claveDia(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 60));
+    const hasta = claveDia(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 92));
+    const v = await llamar('visitas', { desde: desde, hasta: hasta });
+    v.rango = { desde: desde, hasta: hasta };
     await kv.set('visitas', v);
     estado.ultimaBajada = Date.now();
     await kv.set('ultimaBajada', estado.ultimaBajada);
@@ -42,6 +46,20 @@ export async function bajar(forzarMaestros) {
   } finally {
     estado.bajando = false; avisar();
   }
+}
+
+/** Citas de un mes fuera del rango bajado (al mirar el calendario con cobertura) */
+export async function bajarMes(anio, mes) {
+  const desde = claveDia(new Date(anio, mes, 1));
+  const hasta = claveDia(new Date(anio, mes + 1, 1));
+  const v = await llamar('visitas', { desde: desde, hasta: hasta });
+  const extra = (await kv.get('visitasExtra')) || { visitas: [], rutas: {}, meses: {} };
+  const ids = new Set(v.visitas.map(x => x.vivId));
+  extra.visitas = extra.visitas.filter(x => !ids.has(x.vivId)).concat(v.visitas);
+  Object.assign(extra.rutas, v.rutas || {});
+  extra.meses[desde.slice(0, 7)] = Date.now();
+  await kv.set('visitasExtra', extra);
+  return extra;
 }
 
 /** Mete una visita cerrada en la cola de envío */
