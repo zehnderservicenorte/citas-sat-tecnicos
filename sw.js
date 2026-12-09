@@ -1,6 +1,6 @@
 /* Guarda la app en el móvil para que abra siempre, con o sin cobertura.
    Al publicar cambios, sube VERSION para que los móviles descarguen la nueva. */
-const VERSION = 'sat-tec-1.3.0';
+const VERSION = 'sat-tec-1.3.1';
 const ARCHIVOS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'lib/jspdf.umd.min.js',
   'img/icono-192.png', 'img/icono-512.png', 'img/logo_zehnder.png', 'img/logo_service.png', 'img/cert_cabecera.png', 'img/cert_pie.png',

@@ -2,4 +2,4 @@
    API_URL: enlace de la implementación de la WebApp de Apps Script (termina en /exec).
    Si se deja vacío, la app lo pide la primera vez y lo guarda en el móvil. */
 export const API_URL = '';
-export const VERSION = '1.3.0';
+export const VERSION = '1.3.1';

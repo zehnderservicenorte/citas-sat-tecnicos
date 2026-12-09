@@ -17,7 +17,7 @@ export const CAMPOS = [
   { d: 'equipo', k: 'Control', et: 'Control' },
   { d: 'equipo', k: 'BasicLuxe', et: 'Basic / Luxe', opciones: ['', 'Basic', 'Luxe'] },
   { d: 'equipo', k: 'GarantiaHasta', et: 'Garantía hasta', tipo: 'date' },
-  { d: 'instalacion', k: 'Contrato', et: 'Contrato', opciones: ['Ninguno', 'Antiguo', 'Basic', 'Comfort', 'Premium'] },
+  { d: 'instalacion', k: 'Contrato', et: 'Contrato', opciones: ['Ninguno', 'Comfort antiguo', 'Basic', 'Comfort', 'Premium'] },
   { d: 'instalacion', k: 'ContratoFecha', et: 'Fecha del contrato', tipo: 'date' },
   { d: 'instalacion', k: 'ContratoAnio', et: 'Año de mantenimiento', tipo: 'num' },
   { d: 'instalacion', k: 'RejillasIMP', et: 'Nº rejillas impulsión', tipo: 'num' },
